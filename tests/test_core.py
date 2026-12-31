@@ -7,6 +7,8 @@ os.environ["GEMINI_FDE_TALENT_HUNT_KEY"]=""
 os.environ["ALUMNX_MCP_URL"]=""
 from backend import agent,store
 from backend.main import app
+from backend import main
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from docx import Document
 class Tests(unittest.TestCase):
@@ -51,4 +53,46 @@ class Tests(unittest.TestCase):
    self.assertEqual(c.put("/api/messages/"+payload["id"]+"/feedback",json={"rating":"happy"}).status_code,200)
    self.assertEqual(c.get("/api/analytics").json()["human_feedback"],{"happy":1})
    self.assertEqual(c.delete("/api/conversations/"+cid).status_code,200);self.assertEqual(c.get("/api/conversations/"+cid).status_code,404)
+ def test_evaluator_authentication_gate(self):
+  # Synthetic random-looking dummy test values, never live credentials.
+  with patch.multiple(main,AUTH_REQUIRED=True,ACCESS_SECRET="fixture-only-test-password-material",SECRET="fixture-only-session-signing-material",SECURE_COOKIE=True):
+   with TestClient(app,base_url="https://testserver") as c:
+    self.assertEqual(c.get("/healthz").json(),{"ok":True})
+    for path,method in [("/api/session","GET"),("/api/health","GET"),("/api/conversations","GET"),("/api/conversations","POST"),("/api/conversations/fake/chat","POST"),("/api/conversations/fake/resume","POST"),("/api/conversations/fake/profile","PUT"),("/api/messages/fake/feedback","PUT"),("/api/analytics","GET")]:
+     self.assertEqual(c.request(method,path).status_code,401,path)
+    self.assertEqual(c.get("/openapi.json").status_code,404)
+    self.assertEqual(c.post("/api/login",json={"secret":"incorrect"}).status_code,401)
+    self.assertEqual(c.post("/api/login",json={"secret":main.ACCESS_SECRET},headers={"Origin":"https://evil.example"}).status_code,403)
+    r=c.post("/api/login",json={"secret":main.ACCESS_SECRET})
+    self.assertEqual(r.status_code,200)
+    self.assertNotIn(main.ACCESS_SECRET,r.text)
+    cookie=r.headers["set-cookie"].lower()
+    self.assertIn("httponly",cookie);self.assertIn("samesite=strict",cookie);self.assertIn("secure",cookie)
+    self.assertEqual(c.get("/api/session").status_code,200)
+    self.assertEqual(c.post("/api/conversations").status_code,200)
+    self.assertEqual(c.get("/api/analytics").headers["cache-control"],"no-store")
+    with patch.object(main,"ACCESS_SECRET","another-fixture-secret-material"):
+     self.assertEqual(c.get("/api/session").status_code,401)
+    self.assertEqual(c.post("/api/logout").status_code,200)
+    self.assertEqual(c.get("/api/session").status_code,401)
+ def test_persistent_budget_reservations(self):
+  with tempfile.TemporaryDirectory() as tmp, patch.object(store,"SQLITE_PATH",str(Path(tmp)/"budget.sqlite3")):
+   store.init(agent.KB,agent.VECTORS)
+   self.assertTrue(store.reserve_budget(.015,.030))
+   self.assertTrue(store.reserve_budget(.015,.030))
+   self.assertFalse(store.reserve_budget(.015,.030))
+   # Reinitialize to simulate a new process lifespan; cap must remain exhausted.
+   store.init(agent.KB,agent.VECTORS)
+   self.assertFalse(store.reserve_budget(.015,.030))
+ def test_postgres_security_contract(self):
+  # SQL contract inspection only; requires an isolated live pgvector DB to verify permissions.
+  class Recording:
+   def __init__(self):self.sql=[]
+   def execute(self,sql):self.sql.append(sql)
+  connection=Recording();store.secure_schema(connection)
+  sql=" ".join(connection.sql)
+  self.assertIn("REVOKE ALL ON SCHEMA careercompass_private FROM PUBLIC",sql)
+  self.assertIn("FROM anon",sql);self.assertIn("FROM authenticated",sql)
+  for table in ("conversations","messages","feedback","kb_chunks","budget_reservations"):
+   self.assertIn("careercompass_private."+table+" ENABLE ROW LEVEL SECURITY",sql)
 if __name__=="__main__":unittest.main()

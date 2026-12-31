@@ -9,7 +9,7 @@ __pycache__/
 *.sqlite3-*
 *.db
 *.zip
-node_modules/
+node_modules
 .openai/
 frontend/dist/
 pgdata/

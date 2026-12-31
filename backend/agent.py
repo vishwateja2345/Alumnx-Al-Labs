@@ -1,5 +1,5 @@
 """Reference agent implementation. Provider calls process only redacted query/profile content."""
-import os,json,re,math,collections,asyncio,uuid
+import os,json,re,math,collections,asyncio,uuid,gzip
 from pathlib import Path
 from google import genai
 from google.genai import types
@@ -8,18 +8,28 @@ from . import store
 BASE_PATH=Path(__file__).resolve().parents[1]
 KB_PATH=Path(os.getenv("CAREERCOMPASS_KB_PATH") or BASE_PATH/"data/kb.json")
 DEMO_KB=not KB_PATH.is_file()
+if DEMO_KB and os.getenv("REQUIRE_PRIVATE_KB")=="1":
+    raise RuntimeError("Authorised private KB file is missing; refusing synthetic fallback")
 if DEMO_KB:
     KB_PATH=BASE_PATH/"data/demo_kb.json"
-KB=json.loads(KB_PATH.read_text())
-VECTOR_PATH=Path(os.getenv("CAREERCOMPASS_VECTOR_PATH") or KB_PATH.with_name("vectors.json"))
+def read_json(path):
+    if path.suffix==".gz":
+        with gzip.open(path,"rt",encoding="utf-8") as f:return json.load(f)
+    return json.loads(path.read_text(encoding="utf-8"))
+KB=read_json(KB_PATH)
+if not isinstance(KB.get("chunks"),list) or not KB["chunks"] or not KB.get("revision"):
+    raise RuntimeError("Invalid private knowledge corpus")
+VECTOR_PATH=Path(os.getenv("CAREERCOMPASS_VECTOR_PATH") or KB_PATH.with_name("vectors.json.gz" if KB_PATH.suffix==".gz" else "vectors.json"))
 VECTORS=[]
 # Never pair vectors from a different revision or the synthetic fixture with live data.
 if not DEMO_KB and VECTOR_PATH.is_file():
-    _indexed=json.loads(VECTOR_PATH.read_text())
+    _indexed=read_json(VECTOR_PATH)
     if _indexed.get("revision")==KB["revision"]:
         _vectors=_indexed.get("vectors",[])
         if len(_vectors)==len(KB["chunks"]) and all(len(v)==768 for v in _vectors):
             VECTORS=_vectors
+if os.getenv("REQUIRE_VECTOR_INDEX")=="1" and (DEMO_KB or not VECTORS):
+    raise RuntimeError("Private vector index absent or mismatched; refusing lexical-only fallback")
 MODEL="gemini-3.1-flash-lite"
 EMBEDDING="gemini-embedding-001"
 ABSTAIN="I could not find this in the Alumnx Knowledge Base."
@@ -42,8 +52,14 @@ def client():
 def ledger_entry(ledger,stage,i,o,e=0,measured=False):
     ledger.append({"stage":stage,"input":i,"output":o,"embedding":e,"cost_usd":estimate(i,o,e),"measured":measured})
 def generate(stage,system,text,ledger,max_tokens=650):
-    if sum(x["input"]+x["embedding"] for x in ledger)>8000:raise RuntimeError("Query budget exceeded")
-    if len(text)>28000:text=text[:28000]
+    remaining=8000-sum(x["input"]+x["embedding"] for x in ledger)
+    # Approximate preflight token limits; provider-reported usage remains authoritative.
+    if remaining<500:raise RuntimeError("Query budget exceeded")
+    max_chars=min(22000,max(0,remaining*4-len(system)))
+    if max_chars<500:raise RuntimeError("Query budget exceeded")
+    if len(text)>max_chars:raise RuntimeError("Evidence exceeds per-turn input budget")
+    max_tokens=min(max_tokens,1000-sum(x["output"] for x in ledger))
+    if max_tokens<20:raise RuntimeError("Query output budget exceeded")
     c=client()
     r=c.models.generate_content(model=MODEL,contents=text,config=types.GenerateContentConfig(system_instruction=system,temperature=0.1,max_output_tokens=max_tokens,response_mime_type="application/json"))
     u=r.usage_metadata;i=getattr(u,"prompt_token_count",None) or math.ceil((len(text)+len(system))/4);o=(getattr(u,"candidates_token_count",0) or 0)+(getattr(u,"thoughts_token_count",0) or 0)
