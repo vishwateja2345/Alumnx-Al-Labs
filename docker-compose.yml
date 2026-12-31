@@ -1,0 +1,29 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: careercompass
+      POSTGRES_PASSWORD: careercompass
+      POSTGRES_DB: careercompass
+    volumes:
+      - cc_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U careercompass"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://careercompass:careercompass@db:5432/careercompass
+    # Private files stay outside the image and are never committed.
+    volumes:
+      - ./data:/app/data:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  cc_data:

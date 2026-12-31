@@ -1,0 +1,11 @@
+.env
+.env.*
+vendor
+node_modules
+.git
+*.sqlite3
+*.sqlite3-*
+__pycache__
+frontend/dist
+data/*
+!data/demo_kb.json

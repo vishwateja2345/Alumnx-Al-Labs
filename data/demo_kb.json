@@ -1,0 +1,36 @@
+{
+  "title": "Synthetic sample corpus (not official Alumnx information)",
+  "revision": "1909a196808ac77ff2e83f6696910459384b37cc87cbea94dd3ccde39282072f",
+  "source": "Fictional test fixture created solely for offline validation",
+  "source_modified_time": "",
+  "chunks": [
+    {
+      "id": "KB-001",
+      "section": "Synthetic practice programme",
+      "locator": "Example row 1",
+      "revision": "1909a196808ac77ff2e83f6696910459384b37cc87cbea94dd3ccde39282072f",
+      "text": "A fictional Bridge course has two plans. The Basic plan costs INR 1000 and includes recording access. This is only a synthetic test fixture, not an Alumnx offer."
+    },
+    {
+      "id": "KB-002",
+      "section": "Synthetic practice programme",
+      "locator": "Example row 2",
+      "revision": "1909a196808ac77ff2e83f6696910459384b37cc87cbea94dd3ccde39282072f",
+      "text": "A fictional Plus plan costs INR 2500 and includes recording access and mentor sessions. This is not a real offer."
+    },
+    {
+      "id": "KB-003",
+      "section": "Synthetic practice programme schedule",
+      "locator": "Example row 3",
+      "revision": "1909a196808ac77ff2e83f6696910459384b37cc87cbea94dd3ccde39282072f",
+      "text": "The fictional Bridge course starts on 12 March 2030. This date is synthetic and is not an actual cohort date."
+    },
+    {
+      "id": "KB-004",
+      "section": "Synthetic policies",
+      "locator": "Example row 4",
+      "revision": "1909a196808ac77ff2e83f6696910459384b37cc87cbea94dd3ccde39282072f",
+      "text": "The fictional Bridge course does not guarantee employment. Actual Alumnx policies are not represented in this fixture."
+    }
+  ]
+}
